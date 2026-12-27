@@ -144,10 +144,8 @@ def extract_text_from_segmented_plate(
     # Get all the waypoints in the plan view.
     plan_view_box = find_plan_view_box(rectangle_layout, plate)
     waypoints = extract_all_waypoints_from_plan_view(plan_view_box, plate)
-    (has_hold_in_lieu, has_procedure_turn) = (
-        drawing_extraction.extract_approach_metadata(
-            plan_view_box, plate, drawings, debug=debug
-        )
+    has_hold_in_lieu, has_procedure_turn = drawing_extraction.extract_approach_metadata(
+        plan_view_box, plate, drawings, debug=debug
     )
     has_dme_arc = has_dme_arc_in_plan_view(plan_view_box, plate)
 
@@ -573,9 +571,17 @@ def pymupdf_group_words_into_lines_based_on_vertical_position(words):
 FIX_TEXT_DISTANCE_THRESHOLD = 25
 
 
-def is_waypoint_text_close_to_approach_type(waypoint_loc, approach_fixes):
+def is_waypoint_text_close_to_approach_type(waypoint_word, approach_fixes):
+    waypoint_loc = pymupdf.Point(waypoint_word[0], waypoint_word[1])
+    waypoint_height = waypoint_word[3] - waypoint_word[1]
+
     is_close = False
     for initial_appraoch_fix in approach_fixes:
+        # Slanted text has a taller bounding box than the horizontal (IAF) text.
+        # It's from course labels like "2100 to BUDEE", not the fix's own label.
+        fix_height = initial_appraoch_fix[3] - initial_appraoch_fix[1]
+        if waypoint_height > 1.5 * fix_height:
+            continue
         iaf_location = pymupdf.Point(initial_appraoch_fix[2], initial_appraoch_fix[3])
         distance = iaf_location.distance_to(waypoint_loc)
         if distance < FIX_TEXT_DISTANCE_THRESHOLD:
@@ -608,16 +614,14 @@ def extract_all_waypoints_from_plan_view(plan_view_box, plate):
             continue
         # See if this is an initial approach fix by looking for the text IAF
         # nearby.
-        word_location = pymupdf.Point(w[0], w[1])
-
         is_initial_approach_fix = is_waypoint_text_close_to_approach_type(
-            word_location, initial_approach_fix_texts
+            w, initial_approach_fix_texts
         )
         is_intermediate_fix = is_waypoint_text_close_to_approach_type(
-            word_location, intermediate_fix_texts
+            w, intermediate_fix_texts
         )
         is_final_approach_fix = is_waypoint_text_close_to_approach_type(
-            word_location, final_approach_fix_texts
+            w, final_approach_fix_texts
         )
         # Set if the fix is IAF/IF/FAF based on what we saw here, updating any
         # previous bools.
@@ -664,6 +668,24 @@ def has_dme_arc_in_plan_view(plan_view_box, plate):
     return False
 
 
+def find_word_to_right(words, word, max_gap):
+    """Finds the closest word on the same line as `word` that starts within
+    `max_gap` to the right of it.
+
+    This only uses positions because the order of the words extracted by pymupdf
+    varies between versions."""
+    y_center = (word[1] + word[3]) / 2
+    candidates = [
+        w
+        for w in words
+        if w is not word
+        and w[1] < y_center < w[3]
+        and w[0] >= word[0]
+        and -1 <= w[0] - word[2] <= max_gap
+    ]
+    return min(candidates, key=lambda w: w[0], default=None)
+
+
 def extract_vertical_profile_info(
     plate: pymupdf.Page, profile_view_box: pymupdf.Rect
 ) -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str], Optional[bool]]:
@@ -681,8 +703,9 @@ def extract_vertical_profile_info(
         return None, None, None, None, None
 
     # Get raw text for "not coincident" check first
-    profile_text_raw = plate.get_text(option="text", clip=profile_view_box, sort=True)
-    if "not coincident".lower() in profile_text_raw.lower():
+    # This is unsorted because sorting can interleave text from overlapping lines.
+    profile_text_raw = plate.get_text(option="text", clip=profile_view_box)
+    if "not coincident" in " ".join(profile_text_raw.lower().split()):
         vgsi_vda_not_coincident = True
 
     # --- VGSI Extraction (Line-based) ---
@@ -710,58 +733,44 @@ def extract_vertical_profile_info(
     vda_num_deg_pattern = re.compile(r"^(\d\.\d{2})°$")
     horizontal_closeness_threshold = 5
 
-    for i, word_info in enumerate(words):
+    for word_info in words:
         word_text = word_info[4]
-        potential_vda_match = None
-        num_word_info = None
-        num_word_idx = -1
 
-        # Case 1: Word is the number (e.g., "3.00") and the next word is "°"
-        if (
-            vda_num_pattern.match(word_text)
-            and i + 1 < len(words)
-            and words[i + 1][4] == "°"
-        ):
-            potential_vda_match = vda_num_pattern.match(word_text)
-            num_word_info = word_info
-            num_word_idx = i
+        # Case 1: Word contains number and degree symbol (e.g., "3.00°")
+        vda_match = vda_num_deg_pattern.match(word_text)
+        if vda_match is None:
+            # Case 2: Word is the number (e.g., "3.00") and the next word is "°"
+            vda_match = vda_num_pattern.match(word_text)
+            next_word = find_word_to_right(
+                words, word_info, max_gap=horizontal_closeness_threshold
+            )
+            if vda_match is None or next_word is None or next_word[4] != "°":
+                continue
 
-        # Case 2: Word contains number and degree symbol (e.g., "3.00°")
-        elif vda_num_deg_pattern.match(word_text):
-            potential_vda_match = vda_num_deg_pattern.match(word_text)
-            num_word_info = word_info
-            num_word_idx = i
+        # Check if this number is immediately preceded by another numeric word
+        # (e.g., to avoid matching a course number like 042°)
+        precedes_numeric = any(
+            w[4].isdigit()
+            and find_word_to_right(words, w, max_gap=horizontal_closeness_threshold)
+            is word_info
+            for w in words
+        )
 
-        # If a potential VDA number was found in either case:
-        if potential_vda_match and num_word_info:
-            # Check if this number is immediately preceded by another numeric word
-            # (e.g., to avoid matching a course number like 042°)
-            precedes_numeric = False
-            if num_word_idx > 0:
-                prev_word_info = words[num_word_idx - 1]
-                prev_word_text = prev_word_info[4]
-                prev_word_x1 = prev_word_info[2]
-                num_word_x0 = num_word_info[0]
-                # Check if previous word is numeric and close horizontally
-                if (
-                    prev_word_text.isdigit()
-                    and (num_word_x0 - prev_word_x1) < horizontal_closeness_threshold
-                ):
-                    precedes_numeric = True
-
-            # If it's not preceded by a number, we likely found the VDA
-            if not precedes_numeric:
-                vda = potential_vda_match.group(1).strip()
-                # Store the bounding box of the number word itself
-                vda_bbox = pymupdf.Rect(num_word_info[:4])
-                break  # Found VDA, exit loop
+        # If it's not preceded by a number, we likely found the VDA
+        if not precedes_numeric:
+            vda = vda_match.group(1).strip()
+            # Store the bounding box of the number word itself
+            vda_bbox = pymupdf.Rect(word_info[:4])
+            break  # Found VDA, exit loop
 
     # --- Primary TCH Extraction (Positional based on VDA) ---
     if vda_bbox is not None:
-        for i, word_info in enumerate(words):
+        for word_info in words:
             # Find the word "TCH"
-            if word_info[4].upper() == "TCH" and i + 1 < len(words):
-                tch_num_word_info = words[i + 1]
+            if word_info[4].upper() == "TCH":
+                tch_num_word_info = find_word_to_right(words, word_info, max_gap=5)
+                if tch_num_word_info is None:
+                    continue
                 tch_num_text = tch_num_word_info[4].strip()
                 tch_num_bbox = pymupdf.Rect(tch_num_word_info[:4])
 

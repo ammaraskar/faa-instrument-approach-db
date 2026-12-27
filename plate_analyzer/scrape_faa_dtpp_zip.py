@@ -230,7 +230,7 @@ def dtpp_pdf_processing_iterator(folder_path: pathlib.Path):
 
 # Passed as a single arg because we use this with pool.imap_unordered.
 def process_single_dtpp_pdf(
-    arg: Tuple[str, io.BytesIO]
+    arg: Tuple[str, io.BytesIO],
 ) -> Tuple[str, SegmentedPlate, Exception]:
     file_name, pdf_data = arg
 

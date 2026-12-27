@@ -127,7 +127,7 @@ def segment_plate_into_rectangles(plate, drawings, debug=False):
         if region.area < 30:
             continue
 
-        (y0, x0, y1, x1) = region.bbox
+        y0, x0, y1, x1 = region.bbox
         # Avoid the region that covers the whole page.
         if x0 == 0 and y0 == 0:
             continue

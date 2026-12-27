@@ -3,27 +3,25 @@ name = "instrument-approach-db"
 version = "0.1.0"
 description = "Database of instrument approaches generated from parsing FAA approach plates"
 readme = "README.md"
-# PyMuPDF 1.24.9 has no prebuilt wheels for Python 3.13+.
-requires-python = "==3.12.*"
+requires-python = ">=3.12"
 dependencies = [
     "arinc424",
-    # Newer releases drop np.cross on 2D vectors, used by drawing_extraction.py.
-    "numpy==2.0.1",
-    "pydantic==2.8.2",
-    "pymupdf==1.24.9",
-    "scikit-image==0.25.2",
-    "tqdm==4.66.5",
+    "numpy==2.5.5",
+    "pydantic==2.14.4",
+    "pymupdf==1.28.2",
+    "scikit-image==0.26.0",
+    "tqdm==4.70.2",
 ]
 
 [dependency-groups]
 dev = [
-    "black==24.4.2",
-    "pytest==8.3.1",
+    "black==26.12.0",
+    "pytest==9.2.0",
 ]
 # Only needed by scrape_faa/download.py
 scrape = [
-    "beautifulsoup4==4.13.3",
-    "requests==2.32.3",
+    "beautifulsoup4==4.15.0",
+    "requests==2.34.2",
 ]
 
 [tool.uv]

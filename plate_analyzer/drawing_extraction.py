@@ -234,7 +234,7 @@ def get_i_beam_from_line(line):
         ───┴───
         ret[1]
     """
-    (point1, point2) = line
+    point1, point2 = line
     point1_vec = np.array([point1.x, point1.y])
     point2_vec = np.array([point2.x, point2.y])
 
@@ -258,9 +258,10 @@ def get_i_beam_from_line(line):
 
 def line_distance_to_point(line, point):
     """Calculate perpendicular from a tuple of points defining `line` and `point`"""
-    return np.linalg.norm(
-        np.cross(line[0] - line[1], line[1] - point)
-    ) / np.linalg.norm(line[1] - line[0])
+    a = line[0] - line[1]
+    b = line[1] - point
+    cross = a[0] * b[1] - a[1] * b[0]
+    return abs(cross) / np.linalg.norm(a)
 
 
 def unit_vector(vector):

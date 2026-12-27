@@ -7,7 +7,6 @@ import pytest
 
 import plate_analyzer
 
-
 TEST_DATA_DIR = Path(__file__).parent / ".." / "test_data"
 TEST_PLATE = TEST_DATA_DIR / "05035R7.pdf"
 ATHENS_TEST_PLATE = TEST_DATA_DIR / "00983ILD27.pdf"

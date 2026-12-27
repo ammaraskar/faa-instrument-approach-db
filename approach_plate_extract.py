@@ -2,7 +2,6 @@ from plate_analyzer import extract_information_from_plate
 from plate_analyzer import scrape_faa_dtpp_zip, cifp_analysis
 import sys
 
-
 if __name__ == "__main__":
     # extract_information_from_plate("../../Downloads/06065R8.PDF", debug=True)
     # extract_information_from_plate("test_data/05222VT15.pdf", debug=True)

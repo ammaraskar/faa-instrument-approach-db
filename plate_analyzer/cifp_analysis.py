@@ -6,7 +6,6 @@ from plate_analyzer.schema import Runway, Airport
 
 import arinc424
 
-
 # arinc 424 record identifier codes for stuff we're interested in.
 VHF_NAVAID_CODE = "D"
 ENROUTE_WAYPOINT_CODE = "EA"

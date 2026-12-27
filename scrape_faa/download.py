@@ -4,7 +4,6 @@ from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 from datetime import datetime
 
-
 CIFP_URL = "https://aeronav.faa.gov/Upload_313-d/cifp/"
 DTPP_URL = "https://aeronav.faa.gov/upload_313-d/terminal/"
 
