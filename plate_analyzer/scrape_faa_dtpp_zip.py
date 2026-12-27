@@ -134,11 +134,11 @@ def analyze_dtpp_zips(folder, cifp_file, num_worker_processes=None) -> AnalysisR
 
     # Now iterate through each approach, and attempt to analyze it.
     def pdf_processing_futures_iterator():
-        for file, pdf_data in dtpp_pdf_processing_iterator(folder_path):
+        for zip_name, file, pdf_data in dtpp_pdf_processing_iterator(folder_path):
             if file not in approach_file_to_airport:
                 # print("Ignoring file", file)
                 continue
-            yield (file, pdf_data)
+            yield (zip_name, file, pdf_data)
 
     # Intentionally don't use a full cpu count worth of processes as this
     # actually seems to slow stuff down.
@@ -148,13 +148,18 @@ def analyze_dtpp_zips(folder, cifp_file, num_worker_processes=None) -> AnalysisR
     with multiprocessing.Pool(processes=num_worker_processes) as pool:
         # Set up a progress bar for counting as results come in...
         with tqdm(total=len(approach_file_to_airport)) as pbar:
-            for file, approach_info, exception_message in pool.imap_unordered(
+            for (
+                zip_name,
+                file,
+                approach_info,
+                exception_message,
+            ) in pool.imap_unordered(
                 process_single_dtpp_pdf, pdf_processing_futures_iterator()
             ):
                 pbar.update(1)
+                airport, approach = approach_file_to_airport[file]
 
                 if exception_message is None:
-                    airport, approach = approach_file_to_airport[file]
                     approaches_by_airport[airport].append(
                         (approach_info, approach, file)
                     )
@@ -164,7 +169,7 @@ def analyze_dtpp_zips(folder, cifp_file, num_worker_processes=None) -> AnalysisR
                 failures.append(
                     Failure(
                         exception_message=exception_message,
-                        zip_file=zip_path.name,
+                        zip_file=zip_name,
                         file_name=file,
                         approach=ApproachName(
                             name=approach,
@@ -213,11 +218,20 @@ def analyze_dtpp_zips(folder, cifp_file, num_worker_processes=None) -> AnalysisR
     )
 
 
+def get_failure_rate(results: AnalysisResult) -> float:
+    """Fraction (0 to 1) of the analyzed plates that failed. If nothing was
+    analyzed successfully, this is 1."""
+    num_approaches = sum(len(a.approaches) for a in results.airports.values())
+    if num_approaches == 0:
+        return 1.0
+    num_failures = len(results.failures)
+    return num_failures / (num_failures + num_approaches)
+
+
 def dtpp_pdf_processing_iterator(folder_path: pathlib.Path):
     """
     Provides an iterator over the DDTPP zip files in a folder, yielding the name
-    of files and pdf data as io.BytesIO of any files in the approach_file_to_airport
-    dict.
+    of the zip, the name of the file and its data as io.BytesIO.
     """
     for zip_path in folder_path.glob("DDTPP*.zip"):
         with zipfile.ZipFile(zip_path, "r") as dtpp_zip:
@@ -225,19 +239,19 @@ def dtpp_pdf_processing_iterator(folder_path: pathlib.Path):
                 with dtpp_zip.open(file) as approach_zip:
                     pdf_data = io.BytesIO(approach_zip.read())
 
-                yield (file, pdf_data)
+                yield (zip_path.name, file, pdf_data)
 
 
 # Passed as a single arg because we use this with pool.imap_unordered.
 def process_single_dtpp_pdf(
-    arg: Tuple[str, io.BytesIO],
-) -> Tuple[str, SegmentedPlate, Exception]:
-    file_name, pdf_data = arg
+    arg: Tuple[str, str, io.BytesIO],
+) -> Tuple[str, str, Optional[SegmentedPlate], Optional[str]]:
+    zip_name, file_name, pdf_data = arg
 
     try:
         pdf = pymupdf.open(filetype="pdf", stream=pdf_data)
         approach_info = extract_information_from_pdf(pdf, debug=False)
-        return (file_name, approach_info, None)
+        return (zip_name, file_name, approach_info, None)
     except KeyboardInterrupt as e:
         print("Keyboard interrupt in process_single_dtpp_pdf")
         raise e
@@ -245,7 +259,7 @@ def process_single_dtpp_pdf(
         exc_frame = traceback.extract_tb(e.__traceback__)[-1]
         exception_message = f"{repr(e)} {exc_frame.filename}:{exc_frame.lineno}"
 
-        return (file_name, None, exception_message)
+        return (zip_name, file_name, None, exception_message)
 
 
 def create_approach_to_airport(

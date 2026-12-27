@@ -1,14 +1,20 @@
+from plate_analyzer import scrape_faa_dtpp_zip
 from plate_analyzer.scrape_faa_dtpp_zip import (
+    analyze_dtpp_zips,
     create_approach_to_airport,
     get_approach_type_and_runway_from_title,
     calculate_heading_angle_difference,
+    get_failure_rate,
 )
 from plate_analyzer.text_extraction import SegmentedPlate, Waypoint, PlateComments
-from plate_analyzer.schema import Airport, Runway, ApproachType
+from plate_analyzer.schema import AnalysisResult, Airport, Runway, ApproachType
 
 from pathlib import Path
+import zipfile
 
 import pytest
+
+TEST_DATA_DIR = Path(__file__).parent / ".." / "test_data"
 
 
 def test_calculate_heading_angle_difference():
@@ -121,11 +127,60 @@ def test_approach_types_handles_vor_suffix():
     assert types == [ApproachType.VOR]
 
 
+def test_failures_are_attributed_to_the_right_plate(tmp_path, monkeypatch):
+    # (zip, pdf name, airport, approach name)
+    bad_plates = [
+        ("DDTPPA_261224.zip", "BAD1.PDF", "KAAA", "ILS RWY 01"),
+        ("DDTPPB_261224.zip", "BAD2.PDF", "KBBB", "VOR RWY 02"),
+        ("DDTPPC_261224.zip", "BAD3.PDF", "KCCC", "NDB RWY 03"),
+    ]
+    good_plate = ("DDTPPB_261224.zip", "05035R7.PDF", "KDDD", "RNAV (GPS) RWY 07")
+
+    metadata = "<tpp>"
+    for zip_name, pdf, airport, approach in bad_plates + [good_plate]:
+        contents = b"not a pdf"
+        if pdf == good_plate[1]:
+            contents = (TEST_DATA_DIR / "05035R7.pdf").read_bytes()
+        with zipfile.ZipFile(tmp_path / zip_name, "a") as z:
+            z.writestr(pdf, contents)
+        metadata += (
+            f'<airport_name icao_ident="{airport}" apt_ident=""><record>'
+            f"<chart_code>IAP</chart_code><pdf_name>{pdf}</pdf_name>"
+            f"<chart_name>{approach}</chart_name><civil> </civil>"
+            "</record></airport_name>"
+        )
+    with zipfile.ZipFile(tmp_path / "DDTPPA_261224.zip", "a") as z:
+        z.writestr("d-TPP_Metafile.xml", metadata + "</tpp>")
+
+    cifp_airport = Airport(
+        id="KDDD", name="D", latitude="1N", longitude="2W", runways=[], approaches=[]
+    )
+    monkeypatch.setattr(
+        scrape_faa_dtpp_zip, "analyze_cifp_file", lambda _: {"KDDD": cifp_airport}
+    )
+
+    results = analyze_dtpp_zips(tmp_path, cifp_file=None, num_worker_processes=1)
+
+    failures = [
+        (f.zip_file, f.file_name, f.approach.airport, f.approach.name)
+        for f in results.failures
+    ]
+    assert sorted(failures) == bad_plates
+    assert [a.name for a in results.airports["KDDD"].approaches] == [good_plate[3]]
+    assert get_failure_rate(results) == 0.75
+
+
+def test_failure_rate_is_total_when_nothing_was_analyzed():
+    results = AnalysisResult(
+        dtpp_cycle_number="261224", airports={}, failures=[], skipped_approaches=[]
+    )
+    assert get_failure_rate(results) == 1.0
+
+
 # This test requires a decently sized `d-tpp_Metafile.xml` file, so skip if
 # not present.
 import xml.etree.ElementTree as ET
 
-TEST_DATA_DIR = Path(__file__).parent / ".." / "test_data"
 METADATA_FILE = TEST_DATA_DIR / "d-tpp_Metafile.xml"
 
 
