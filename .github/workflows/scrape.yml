@@ -11,27 +11,24 @@ jobs:
 
     steps:
     - uses: actions/checkout@v3
-    - name: Set up Python 3
-      uses: actions/setup-python@v3
-      with:
-        python-version: "3.12"
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v10.4.2
     - name: Install dependencies
       run: |
-        pip install -r requirements_dev.txt
-        pip install -r scrape_faa/requirements.txt
+        uv sync --locked --group scrape
 
     - name: Scrape FAA data
       id: scrape_faa
       working-directory: scrape_faa
       run: |
-        python download.py
+        uv run --group scrape download.py
     - name: Extract CIFP file
       working-directory: scrape_faa/download
       run: |
         7z x CIFP_*.zip
     - name: Analyze Plates
       run: |
-        python approach_plate_extract.py scrape_faa/download scrape_faa/download/FAACIFP18
+        uv run approach_plate_extract.py scrape_faa/download scrape_faa/download/FAACIFP18
 
     - name: Create Release
       run: |

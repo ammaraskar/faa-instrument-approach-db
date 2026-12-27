@@ -16,16 +16,14 @@ jobs:
 
     steps:
     - uses: actions/checkout@v3
-    - name: Set up Python 3
-      uses: actions/setup-python@v3
-      with:
-        python-version: "3.13"
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v10.4.2
     - name: Install dependencies
       run: |
-        pip install -r requirements_dev.txt
+        uv sync --locked
     - name: Check Formatting
       run: |
-        black . --check 
+        uv run black . --check
     - name: Test with pytest
       run: |
-        python -m pytest
+        uv run -m pytest

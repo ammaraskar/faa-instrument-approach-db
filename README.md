@@ -45,7 +45,12 @@ cursed thing, you can view one
 
 ## Development
 
-Run tests with `python -m pytest`
+This project uses [uv](https://docs.astral.sh/uv/getting-started/installation/)
+to manage Python and its dependencies.
+
+- Install dependencies with `uv sync`
+- Run tests with `uv run -m pytest`
+- Format code with `uv run black .`
 
 ### Notes:
 

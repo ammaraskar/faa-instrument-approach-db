@@ -1,0 +1,34 @@
+[project]
+name = "instrument-approach-db"
+version = "0.1.0"
+description = "Database of instrument approaches generated from parsing FAA approach plates"
+readme = "README.md"
+# PyMuPDF 1.24.9 has no prebuilt wheels for Python 3.13+.
+requires-python = "==3.12.*"
+dependencies = [
+    "arinc424",
+    # Newer releases drop np.cross on 2D vectors, used by drawing_extraction.py.
+    "numpy==2.0.1",
+    "pydantic==2.8.2",
+    "pymupdf==1.24.9",
+    "scikit-image==0.25.2",
+    "tqdm==4.66.5",
+]
+
+[dependency-groups]
+dev = [
+    "black==24.4.2",
+    "pytest==8.3.1",
+]
+# Only needed by scrape_faa/download.py
+scrape = [
+    "beautifulsoup4==4.13.3",
+    "requests==2.32.3",
+]
+
+[tool.uv]
+# This is a collection of scripts, not an installable package.
+package = false
+
+[tool.uv.sources]
+arinc424 = { git = "https://github.com/ammaraskar/arinc424", rev = "f16b64a4390c82bea029ba42d196adef780299fc" }
